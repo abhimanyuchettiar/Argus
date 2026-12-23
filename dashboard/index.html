@@ -3,40 +3,334 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Argus — Live Threat Dashboard</title>
+  <title>Argus — Live Network Threat Dashboard</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
   <style>
-    body { font-family: system-ui, sans-serif; background: #0b0f14; color: #e5e9ee; margin: 0; padding: 24px; }
-    h1 { font-size: 20px; font-weight: 600; }
-    #status { color: #8a96a3; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-top: 16px; }
-    .card { background: #131a22; border-radius: 8px; padding: 16px; }
-    .card h2 { font-size: 13px; text-transform: uppercase; color: #8a96a3; margin: 0 0 8px; }
-    canvas { max-height: 240px; }
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif;
+      background: #0b0f14;
+      color: #e5e9ee;
+      margin: 0;
+      padding: 24px;
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .title-group h1 {
+      font-size: 22px;
+      font-weight: 700;
+      margin: 0;
+      letter-spacing: 0.2px;
+    }
+    .subtitle {
+      font-size: 13px;
+      color: #8a96a3;
+      margin: 4px 0 0;
+    }
+    .live-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: #131a22;
+      border: 1px solid #1f2a36;
+      border-radius: 999px;
+      padding: 6px 14px;
+      font-size: 13px;
+      color: #cbd5e1;
+    }
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: #4ade80;
+      box-shadow: 0 0 8px #4ade80;
+    }
+    .dot.error {
+      background: #f87171;
+      box-shadow: 0 0 8px #f87171;
+    }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 14px;
+      margin-bottom: 16px;
+    }
+    .kpi {
+      background: #131a22;
+      border: 1px solid #1f2a36;
+      border-radius: 10px;
+      padding: 16px 18px;
+    }
+    .kpi.alert {
+      border-color: rgba(248, 113, 113, 0.55);
+      background: linear-gradient(180deg, rgba(248, 113, 113, 0.08), #131a22);
+    }
+    .kpi-label {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.7px;
+      color: #8a96a3;
+    }
+    .kpi-value {
+      font-size: 28px;
+      font-weight: 700;
+      margin-top: 6px;
+      color: #f8fafc;
+    }
+    .kpi-sub {
+      font-size: 12px;
+      color: #64748b;
+      margin-top: 4px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 16px;
+      margin-bottom: 16px;
+    }
+    .card {
+      background: #131a22;
+      border: 1px solid #1f2a36;
+      border-radius: 10px;
+      padding: 16px 18px;
+    }
+    .card h2 {
+      font-size: 12px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.7px;
+      color: #8a96a3;
+      margin: 0 0 12px;
+    }
+    canvas { max-height: 230px; }
+    .table-wrap {
+      overflow-x: auto;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    th {
+      text-align: left;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: #8a96a3;
+      padding: 10px 12px;
+      border-bottom: 1px solid #1f2a36;
+    }
+    td {
+      padding: 10px 12px;
+      border-bottom: 1px solid rgba(31, 42, 54, 0.6);
+      color: #dce3eb;
+      white-space: nowrap;
+    }
+    tr:hover td {
+      background: rgba(255, 255, 255, 0.02);
+    }
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 12px;
+    }
+    .badge {
+      display: inline-block;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+    }
+    .badge-HIGH {
+      background: rgba(248, 113, 113, 0.18);
+      color: #f87171;
+      border: 1px solid rgba(248, 113, 113, 0.45);
+    }
+    .badge-MEDIUM {
+      background: rgba(251, 191, 36, 0.16);
+      color: #fbbf24;
+      border: 1px solid rgba(251, 191, 36, 0.4);
+    }
+    .badge-LOW, .badge-CLEAR {
+      background: rgba(74, 222, 128, 0.14);
+      color: #4ade80;
+      border: 1px solid rgba(74, 222, 128, 0.35);
+    }
+    .attack-tag {
+      font-weight: 600;
+      color: #f8fafc;
+      text-transform: uppercase;
+      font-size: 12px;
+      letter-spacing: 0.4px;
+    }
+    .empty-state {
+      text-align: center;
+      padding: 28px 12px;
+      color: #64748b;
+      font-size: 13px;
+    }
   </style>
 </head>
 <body>
-  <h1>Argus — Live Network Threat Dashboard</h1>
-  <p id="status">Connecting to API…</p>
-  <div class="grid">
-    <div class="card"><h2>Packets / sec</h2><canvas id="packetsChart"></canvas></div>
-    <div class="card"><h2>Threat Timeline</h2><canvas id="threatsChart"></canvas></div>
-    <div class="card"><h2>Top Attacker IPs</h2><canvas id="topIpsChart"></canvas></div>
+  <div class="header">
+    <div class="title-group">
+      <h1>Argus — Live Network Threat Dashboard</h1>
+      <p class="subtitle">Real-time C++ libpcap capture · Random Forest ML detection · TimescaleDB</p>
+    </div>
+    <div class="live-pill">
+      <span id="statusDot" class="dot"></span>
+      <span id="status">Connecting to API…</span>
+    </div>
   </div>
+
+  <div class="kpi-grid">
+    <div class="kpi">
+      <div class="kpi-label">Live Packets / sec</div>
+      <div class="kpi-value" id="kpiPps">0</div>
+      <div class="kpi-sub">5-second rolling average</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Flows Analyzed</div>
+      <div class="kpi-value" id="kpiFlows">0</div>
+      <div class="kpi-sub">Last 5 minutes</div>
+    </div>
+    <div class="kpi" id="kpiThreatsCard">
+      <div class="kpi-label">Active Threats</div>
+      <div class="kpi-value" id="kpiThreats">0</div>
+      <div class="kpi-sub">MEDIUM &amp; HIGH (last 5 min)</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Threat Status</div>
+      <div class="kpi-value" id="kpiSeverity"><span class="badge badge-CLEAR">CLEAR</span></div>
+      <div class="kpi-sub" id="kpiTopAttack">Monitoring live traffic</div>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <h2>Packets / sec</h2>
+      <canvas id="packetsChart"></canvas>
+    </div>
+    <div class="card">
+      <h2>Threat Timeline (Last 60m)</h2>
+      <canvas id="threatsChart"></canvas>
+    </div>
+    <div class="card">
+      <h2 id="doughnutTitle">Threats by Attack Type</h2>
+      <canvas id="breakdownChart"></canvas>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Live Threat Alerts Feed (Last 60m)</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Time</th>
+            <th>Attack Type</th>
+            <th>Source IP</th>
+            <th>Flow ID</th>
+            <th>Confidence</th>
+            <th>Severity</th>
+          </tr>
+        </thead>
+        <tbody id="threatsBody">
+          <tr><td colspan="6" class="empty-state">Waiting for live telemetry…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
   <script>
     const API_BASE = window.location.origin;
+
+    const commonGrid = { color: 'rgba(148, 163, 184, 0.08)' };
+    const commonTick = { color: '#8a96a3', font: { size: 11 } };
+
     const packetsChart = new Chart(document.getElementById('packetsChart'), {
-      type: 'line', data: { labels: [], datasets: [{ label: 'packets/sec', data: [], borderColor: '#4ade80' }] },
-      options: { responsive: true, scales: { y: { beginAtZero: true } } }
+      type: 'line',
+      data: {
+        labels: [],
+        datasets: [{
+          label: 'packets/sec',
+          data: [],
+          borderColor: '#4ade80',
+          backgroundColor: 'rgba(74, 222, 128, 0.12)',
+          fill: true,
+          tension: 0.25,
+          pointRadius: 2
+        }]
+      },
+      options: {
+        responsive: true,
+        plugins: { legend: { display: false } },
+        scales: {
+          x: { grid: commonGrid, ticks: commonTick },
+          y: { beginAtZero: true, grid: commonGrid, ticks: commonTick }
+        }
+      }
     });
+
     const threatsChart = new Chart(document.getElementById('threatsChart'), {
-      type: 'bar', data: { labels: [], datasets: [{ label: 'threats', data: [], backgroundColor: '#f87171' }] },
-      options: { responsive: true }
+      type: 'bar',
+      data: {
+        labels: [],
+        datasets: [{
+          label: 'threats',
+          data: [],
+          backgroundColor: '#f87171',
+          borderRadius: 4
+        }]
+      },
+      options: {
+        responsive: true,
+        plugins: { legend: { display: false } },
+        scales: {
+          x: { grid: commonGrid, ticks: commonTick },
+          y: { beginAtZero: true, ticks: { ...commonTick, precision: 0 }, grid: commonGrid }
+        }
+      }
     });
-    const topIpsChart = new Chart(document.getElementById('topIpsChart'), {
-      type: 'doughnut', data: { labels: [], datasets: [{ data: [], backgroundColor: ['#60a5fa', '#f87171', '#fbbf24', '#a78bfa', '#4ade80'] }] },
-      options: { responsive: true }
+
+    const breakdownChart = new Chart(document.getElementById('breakdownChart'), {
+      type: 'doughnut',
+      data: {
+        labels: [],
+        datasets: [{
+          data: [],
+          backgroundColor: ['#f87171', '#fbbf24', '#60a5fa', '#a78bfa', '#34d399', '#fb7185'],
+          borderColor: '#131a22',
+          borderWidth: 2
+        }]
+      },
+      options: {
+        responsive: true,
+        plugins: {
+          legend: { position: 'bottom', labels: { color: '#cbd5e1', font: { size: 11 }, boxWidth: 12 } }
+        }
+      }
     });
+
+    function stripCidr(ip) {
+      return typeof ip === 'string' ? ip.replace(/\/32$/, '') : '';
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
 
     async function refreshDashboard() {
       try {
@@ -45,30 +339,99 @@
           fetch(`${API_BASE}/flows?minutes=5&limit=100`).then(r => { if (!r.ok) throw new Error(`flows: ${r.status}`); return r.json(); }),
           fetch(`${API_BASE}/threats?minutes=60&limit=100`).then(r => { if (!r.ok) throw new Error(`threats: ${r.status}`); return r.json(); })
         ]);
-        document.getElementById('status').textContent = `API connected · ${flows.flows.length} flows · ${stats.active_threats} recent threats · updated ${new Date().toLocaleTimeString()}`;
-        packetsChart.data.labels.push(new Date().toLocaleTimeString());
-        packetsChart.data.datasets[0].data.push(stats.packets_per_second);
-        if (packetsChart.data.labels.length > 30) { packetsChart.data.labels.shift(); packetsChart.data.datasets[0].data.shift(); }
-        packetsChart.update();
-        const counts = {};
-        for (const threat of threats.threats) {
-          const time = new Date(threat.timestamp).toLocaleTimeString();
-          counts[time] = (counts[time] || 0) + 1;
+
+        const nowLabel = new Date().toLocaleTimeString();
+        document.getElementById('statusDot').className = 'dot';
+        document.getElementById('status').textContent = `Live · updated ${nowLabel}`;
+
+        // KPI cards
+        document.getElementById('kpiPps').textContent = Math.round(stats.packets_per_second).toLocaleString();
+        document.getElementById('kpiFlows').textContent = (stats.total_flows ?? flows.flows.length).toLocaleString();
+        document.getElementById('kpiThreats').textContent = stats.active_threats.toLocaleString();
+        document.getElementById('kpiThreatsCard').className = stats.active_threats > 0 ? 'kpi alert' : 'kpi';
+
+        const recentThreats = threats.threats || [];
+        const hasHigh = recentThreats.some(t => t.severity === 'HIGH');
+        const hasMedium = recentThreats.some(t => t.severity === 'MEDIUM');
+        const sevEl = document.getElementById('kpiSeverity');
+        const topAtkEl = document.getElementById('kpiTopAttack');
+        if (hasHigh) {
+          sevEl.innerHTML = '<span class="badge badge-HIGH">HIGH ALERT</span>';
+          topAtkEl.textContent = `Latest: ${recentThreats[0].label.toUpperCase()} (${Math.round(recentThreats[0].confidence * 100)}%)`;
+        } else if (hasMedium) {
+          sevEl.innerHTML = '<span class="badge badge-MEDIUM">ELEVATED</span>';
+          topAtkEl.textContent = `Latest: ${recentThreats[0].label.toUpperCase()} (${Math.round(recentThreats[0].confidence * 100)}%)`;
+        } else {
+          sevEl.innerHTML = '<span class="badge badge-CLEAR">CLEAR</span>';
+          topAtkEl.textContent = 'Monitoring live traffic';
         }
-        threatsChart.data.labels = Object.keys(counts).slice(-20);
-        threatsChart.data.datasets[0].data = Object.values(counts).slice(-20);
+
+        // Packets/sec rolling chart
+        packetsChart.data.labels.push(nowLabel);
+        packetsChart.data.datasets[0].data.push(stats.packets_per_second);
+        if (packetsChart.data.labels.length > 30) {
+          packetsChart.data.labels.shift();
+          packetsChart.data.datasets[0].data.shift();
+        }
+        packetsChart.update();
+
+        // Threat timeline (chronological order)
+        const counts = {};
+        for (const threat of [...recentThreats].reverse()) {
+          const tLabel = new Date(threat.timestamp).toLocaleTimeString();
+          counts[tLabel] = (counts[tLabel] || 0) + 1;
+        }
+        const timelineEntries = Object.entries(counts).slice(-20);
+        threatsChart.data.labels = timelineEntries.map(([t]) => t);
+        threatsChart.data.datasets[0].data = timelineEntries.map(([, c]) => c);
         threatsChart.update();
-        const ips = {};
-        for (const flow of flows.flows) ips[flow.src_ip] = (ips[flow.src_ip] || 0) + 1;
-        const top = Object.entries(ips).sort((a, b) => b[1] - a[1]).slice(0, 5);
-        topIpsChart.data.labels = top.map(([ip]) => ip);
-        topIpsChart.data.datasets[0].data = top.map(([, count]) => count);
-        topIpsChart.update();
+
+        // Doughnut: threat breakdown by attack type (fallback to active source IPs if no threats)
+        const threatBreakdown = stats.threat_breakdown || {};
+        const attackEntries = Object.entries(threatBreakdown);
+        if (attackEntries.length > 0) {
+          document.getElementById('doughnutTitle').textContent = 'Threats by Attack Type';
+          breakdownChart.data.labels = attackEntries.map(([lbl]) => lbl.toUpperCase());
+          breakdownChart.data.datasets[0].data = attackEntries.map(([, c]) => c);
+        } else {
+          document.getElementById('doughnutTitle').textContent = 'Top Active Source IPs';
+          const ips = {};
+          for (const flow of flows.flows) {
+            const ip = stripCidr(flow.src_ip);
+            ips[ip] = (ips[ip] || 0) + 1;
+          }
+          const top = Object.entries(ips).sort((a, b) => b[1] - a[1]).slice(0, 5);
+          breakdownChart.data.labels = top.map(([ip]) => ip);
+          breakdownChart.data.datasets[0].data = top.map(([, c]) => c);
+        }
+        breakdownChart.update();
+
+        // Live threats table
+        const tbody = document.getElementById('threatsBody');
+        if (recentThreats.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="6" class="empty-state">No threats detected in the last 60 minutes — monitoring live traffic…</td></tr>';
+        } else {
+          tbody.innerHTML = recentThreats.slice(0, 20).map(t => {
+            const timeStr = new Date(t.timestamp).toLocaleTimeString();
+            const pct = (Number(t.confidence) * 100).toFixed(1) + '%';
+            const sev = escapeHtml(t.severity || 'LOW');
+            return `<tr>
+              <td class="mono">${escapeHtml(timeStr)}</td>
+              <td><span class="attack-tag">${escapeHtml(t.label)}</span></td>
+              <td class="mono">${escapeHtml(stripCidr(t.src_ip))}</td>
+              <td class="mono">${escapeHtml(t.flow_id)}</td>
+              <td class="mono">${escapeHtml(pct)}</td>
+              <td><span class="badge badge-${sev}">${sev}</span></td>
+            </tr>`;
+          }).join('');
+        }
       } catch (error) {
+        document.getElementById('statusDot').className = 'dot error';
         document.getElementById('status').textContent = `API error: ${error.message}`;
         console.error('Dashboard refresh failed:', error);
       }
     }
+
     refreshDashboard();
     setInterval(refreshDashboard, 2000);
   </script>

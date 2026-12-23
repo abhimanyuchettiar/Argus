@@ -77,10 +77,14 @@ def get_threats(minutes: int = Query(default=5, ge=1, le=1440), limit: int = Que
 
 @app.get("/stats")
 def get_stats():
-    """Return recent packet-rate estimate, active threat count, and protocol distribution."""
+    """Return live packet rate, active threat count, flow count, and breakdowns."""
     rows = _read(
-        """SELECT COALESCE(SUM(packets_per_second), 0) AS packets_per_second
-           FROM network_flows WHERE time >= now() - INTERVAL '1 minute'"""
+        """SELECT COALESCE(SUM(packets_per_second) / 5.0, 0) AS packets_per_second
+           FROM network_flows WHERE time >= now() - INTERVAL '5 seconds'"""
+    )
+    flow_counts = _read(
+        """SELECT COUNT(*) AS total_flows FROM network_flows
+           WHERE time >= now() - INTERVAL '5 minutes'"""
     )
     threats = _read(
         """SELECT COUNT(*) AS active_threats FROM threat_events
@@ -90,8 +94,14 @@ def get_stats():
         """SELECT protocol, COUNT(*) AS flow_count FROM network_flows
            WHERE time >= now() - INTERVAL '5 minutes' GROUP BY protocol ORDER BY protocol"""
     )
+    threat_labels = _read(
+        """SELECT label, COUNT(*) AS threat_count FROM threat_events
+           WHERE time >= now() - INTERVAL '60 minutes' GROUP BY label ORDER BY threat_count DESC"""
+    )
     return {
-        "packets_per_second": float(rows[0]["packets_per_second"]),
+        "packets_per_second": round(float(rows[0]["packets_per_second"]), 1),
+        "total_flows": int(flow_counts[0]["total_flows"]),
         "active_threats": int(threats[0]["active_threats"]),
         "protocol_breakdown": {str(row["protocol"]): int(row["flow_count"]) for row in protocols},
+        "threat_breakdown": {str(row["label"]): int(row["threat_count"]) for row in threat_labels},
     }

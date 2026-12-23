@@ -59,9 +59,10 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    // Optional but recommended: only capture IPv4 to cut noise early.
+    // Capture IPv4 traffic while excluding our own telemetry stream to the listener.
+    std::string filter_expr = "ip and not port " + std::to_string(mac_port);
     struct bpf_program filter{};
-    if (pcap_compile(handle, &filter, "ip", 1, PCAP_NETMASK_UNKNOWN) == 0) {
+    if (pcap_compile(handle, &filter, filter_expr.c_str(), 1, PCAP_NETMASK_UNKNOWN) == 0) {
         pcap_setfilter(handle, &filter);
         pcap_freecode(&filter);
     }

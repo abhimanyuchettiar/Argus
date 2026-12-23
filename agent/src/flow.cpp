@@ -1,6 +1,9 @@
 #include "flow.h"
 #include <cmath>
 #include <algorithm>
+#include <map>
+#include <tuple>
+#include <vector>
 
 using SteadyClock = std::chrono::steady_clock;
 
@@ -94,10 +97,79 @@ std::vector<std::pair<FlowKey, FlowFeatures>> FlowTable::flush() {
     }
     // Everything below runs lock-free against a private copy.
 
+    // Group flows by (src_ip, dst_ip, protocol) to compute cross-flow
+    // unique_dst_ports and detect multi-port scan sweeps within this window.
+    using HostProtoKey = std::tuple<uint32_t, uint32_t, uint8_t>;
+    struct GroupBucket {
+        std::unordered_set<uint16_t> dst_ports;
+        std::vector<std::pair<FlowKey, const FlowStats*>> entries;
+    };
+    std::map<HostProtoKey, GroupBucket> groups;
+    for (const auto& [key, stats] : swapped) {
+        auto& bucket = groups[HostProtoKey{key.src_ip, key.dst_ip, key.protocol}];
+        bucket.dst_ports.insert(key.dst_port);
+        bucket.entries.emplace_back(key, &stats);
+    }
+
+    constexpr std::size_t kScanPortThreshold = 10;
     std::vector<std::pair<FlowKey, FlowFeatures>> results;
     results.reserve(swapped.size());
-    for (const auto& [key, stats] : swapped) {
-        results.emplace_back(key, compute_features(key, stats));
+
+    for (const auto& [hp_key, bucket] : groups) {
+        (void)hp_key;
+        const int total_unique_ports = static_cast<int>(bucket.dst_ports.size());
+
+        if (bucket.dst_ports.size() >= kScanPortThreshold) {
+            // Aggregate multi-port sweep into one representative scan flow so
+            // duration, inter-arrival timing, and unique_dst_ports reflect the sweep.
+            FlowStats agg{};
+            agg.unique_dst_ports = bucket.dst_ports;
+            bool first = true;
+            FlowKey rep_key = bucket.entries.front().first;
+            std::vector<SteadyClock::time_point> probe_times;
+            probe_times.reserve(bucket.entries.size());
+
+            for (const auto& [key, st] : bucket.entries) {
+                if (first) {
+                    rep_key = key;
+                    agg.first_seen = st->first_seen;
+                    agg.last_seen = st->last_seen;
+                    first = false;
+                } else {
+                    if (st->first_seen < agg.first_seen) agg.first_seen = st->first_seen;
+                    if (st->last_seen > agg.last_seen) agg.last_seen = st->last_seen;
+                }
+                agg.packet_count += st->packet_count;
+                agg.byte_count += st->byte_count;
+                agg.syn_count += st->syn_count;
+                agg.fin_count += st->fin_count;
+                agg.ack_count += st->ack_count;
+                agg.psh_count += st->psh_count;
+                agg.rst_count += st->rst_count;
+                agg.entropy_sum += st->entropy_sum;
+                agg.entropy_samples += st->entropy_samples;
+                probe_times.push_back(st->first_seen);
+            }
+
+            std::sort(probe_times.begin(), probe_times.end());
+            for (std::size_t i = 1; i < probe_times.size(); ++i) {
+                double ia_ms = std::chrono::duration<double, std::milli>(
+                                   probe_times[i] - probe_times[i - 1]).count();
+                agg.ia_samples++;
+                double delta = ia_ms - agg.ia_mean;
+                agg.ia_mean += delta / static_cast<double>(agg.ia_samples);
+                double delta2 = ia_ms - agg.ia_mean;
+                agg.ia_m2 += delta * delta2;
+            }
+
+            results.emplace_back(rep_key, compute_features(rep_key, agg));
+        } else {
+            for (const auto& [key, st] : bucket.entries) {
+                FlowFeatures feat = compute_features(key, *st);
+                feat.unique_dst_ports = total_unique_ports;
+                results.emplace_back(key, feat);
+            }
+        }
     }
     return results;
 }
